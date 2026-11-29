@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import "./CardMatchGame.css";
 
 const CARD_COLORS = ["Red", "Blue", "Green", "Gold"];
@@ -98,7 +98,8 @@ const createGame = () => {
 
 function CardMatchGame() {
   const [game, setGame] = useState(createGame);
-  const [modalMessage, setModalMessage] = useState("");
+  const wrongCardDialog = useRef(null);
+  const dialogId = useId();
 
   const humanHand = game.players[0];
   const isDrawingCard = Boolean(game.drawAnimationCard);
@@ -197,17 +198,18 @@ function CardMatchGame() {
   }, [game.drawAnimationCard]);
 
   const restartGame = () => {
-    setModalMessage("");
     setGame(createGame());
   };
 
-  const playHumanCard = (cardToPlay) => {
+  const playHumanCard = (cardToPlay, cardButton) => {
     if (game.currentPlayer !== 0 || game.winner || isDrawingCard) {
       return;
     }
 
     if (!isCardPlayable(cardToPlay, game.discardCard)) {
-      setModalMessage("Choose a card with the same color or number.");
+      // Remember the card even in browsers that do not focus buttons on click.
+      cardButton.focus({ preventScroll: true });
+      wrongCardDialog.current.showModal();
       return;
     }
 
@@ -359,7 +361,7 @@ function CardMatchGame() {
                           playable && "playableCard",
                         )}
                         disabled={game.currentPlayer !== 0 || isDrawingCard}
-                        onClick={() => playHumanCard(card)}
+                        onClick={(event) => playHumanCard(card, event.currentTarget)}
                       >
                         <span>{card.color}</span>
                         <strong>{card.symbol}</strong>
@@ -405,15 +407,20 @@ function CardMatchGame() {
         )}
       </div>
 
-      {modalMessage && (
-        <div aria-modal="true" className={"modalBackdrop"} role="dialog">
-          <div className={"modal"}>
-            <h2>Wrong card</h2>
-            <p>{modalMessage}</p>
-            <button onClick={() => setModalMessage("")}>OK</button>
-          </div>
-        </div>
-      )}
+      <dialog
+        ref={wrongCardDialog}
+        className="modal"
+        aria-labelledby={`${dialogId}-title`}
+        aria-describedby={`${dialogId}-description`}
+      >
+        <h2 id={`${dialogId}-title`}>Wrong card</h2>
+        <p id={`${dialogId}-description`}>
+          Choose a card with the same color or number.
+        </p>
+        <form method="dialog">
+          <button type="submit">OK</button>
+        </form>
+      </dialog>
     </section>
   );
 }
