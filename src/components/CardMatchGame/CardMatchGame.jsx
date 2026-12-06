@@ -99,6 +99,8 @@ const createGame = () => {
 function CardMatchGame() {
   const [game, setGame] = useState(createGame);
   const wrongCardDialog = useRef(null);
+  const firstCardButton = useRef(null);
+  const playAgainButton = useRef(null);
   const dialogId = useId();
 
   const humanHand = game.players[0];
@@ -106,6 +108,18 @@ function CardMatchGame() {
   const hasPlayableCard = humanHand.some((card) =>
     isCardPlayable(card, game.discardCard),
   );
+
+  useEffect(() => {
+    if (wrongCardDialog.current?.open) {
+      return;
+    }
+
+    if (game.winner) {
+      playAgainButton.current?.focus();
+    } else if (game.currentPlayer === 0 && !isDrawingCard) {
+      firstCardButton.current?.focus();
+    }
+  }, [game.currentPlayer, game.winner, humanHand, isDrawingCard]);
 
   useEffect(() => {
     if (game.winner || game.currentPlayer === 0) {
@@ -344,17 +358,20 @@ function CardMatchGame() {
           {game.winner ? (
             <div className={"winnerPanel"}>
               <h2>{game.winner} won Card Match!</h2>
-              <button onClick={restartGame}>Play Again</button>
+              <button ref={playAgainButton} onClick={restartGame}>
+                Play Again
+              </button>
             </div>
           ) : (
             <>
               <div className={"humanHand"}>
-                {humanHand.map((card) => {
+                {humanHand.map((card, cardIndex) => {
                   const playable = isCardPlayable(card, game.discardCard);
 
                   return (
                     <div className={"humanCardSlot"} key={card.id}>
                       <button
+                        ref={cardIndex === 0 ? firstCardButton : null}
                         className={joinClasses(
                           "rushCard",
                           `rushCard${card.color}`,
