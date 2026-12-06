@@ -101,6 +101,7 @@ function CardMatchGame() {
   const wrongCardDialog = useRef(null);
   const firstCardButton = useRef(null);
   const playAgainButton = useRef(null);
+  const lastFocusedCard = useRef(null);
   const dialogId = useId();
 
   const humanHand = game.players[0];
@@ -213,6 +214,46 @@ function CardMatchGame() {
 
   const restartGame = () => {
     setGame(createGame());
+  };
+
+  const navigateGame = (event) => {
+    if (
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.shiftKey ||
+      !["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)
+    ) {
+      return;
+    }
+
+    const cards = Array.from(
+      event.currentTarget.querySelectorAll(".humanHand button:not(:disabled)"),
+    );
+    const actions = Array.from(
+      event.currentTarget.querySelectorAll(".cardActions button:not(:disabled)"),
+    );
+    const isCard = cards.includes(event.target);
+    const row = isCard ? cards : actions;
+    const index = row.indexOf(event.target);
+
+    if (index === -1) {
+      return;
+    }
+
+    event.preventDefault();
+
+    if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+      const direction = event.key === "ArrowRight" ? 1 : -1;
+      row[(index + direction + row.length) % row.length].focus();
+    } else if (event.key === "ArrowDown" && isCard) {
+      actions[0]?.focus();
+    } else if (event.key === "ArrowUp" && !isCard) {
+      const card = cards.includes(lastFocusedCard.current)
+        ? lastFocusedCard.current
+        : cards[0];
+      card?.focus();
+    }
   };
 
   const playHumanCard = (cardToPlay, cardButton) => {
@@ -350,6 +391,7 @@ function CardMatchGame() {
         </div>
 
         <div
+          onKeyDown={navigateGame}
           className={joinClasses(
             "humanSeat",
             game.currentPlayer === 0 && "activeSeat",
@@ -364,7 +406,12 @@ function CardMatchGame() {
             </div>
           ) : (
             <>
-              <div className={"humanHand"}>
+              <div
+                className={"humanHand"}
+                onFocus={(event) => {
+                  lastFocusedCard.current = event.target;
+                }}
+              >
                 {humanHand.map((card, cardIndex) => {
                   const playable = isCardPlayable(card, game.discardCard);
 
@@ -397,6 +444,11 @@ function CardMatchGame() {
                 </button>
                 <button onClick={restartGame}>Restart</button>
               </div>
+
+              <p className={"hintText"}>
+                ←/→ choose a card or action. ↓/↑ switch between cards and actions.
+                Enter or Space to activate.
+              </p>
 
               {game.currentPlayer === 0 && !hasPlayableCard && (
                 <p className={"hintText"}>No matching card. Draw to pass.</p>
