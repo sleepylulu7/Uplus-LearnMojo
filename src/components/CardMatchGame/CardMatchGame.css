@@ -264,7 +264,7 @@
   opacity: 0.82;
 }
 
-.humanCardSlot:hover .rushCard:not(:disabled) {
+.humanCardSlot:is(:hover, :focus-within) .rushCard:not(:disabled) {
   transform: translateY(-8px);
 }
 
@@ -274,7 +274,7 @@
   transform: translateY(-2px);
 }
 
-.humanCardSlot:hover .playableCard {
+.humanCardSlot:is(:hover, :focus-within) .playableCard {
   transform: translateY(-10px);
 }
 
