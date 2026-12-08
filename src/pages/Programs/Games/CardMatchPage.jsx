@@ -1,13 +1,13 @@
 import CardMatchGame from "../../../components/CardMatchGame/CardMatchGame";
 import "../Programs.css";
 
-function CardMatchPage() {
+function CardMatchPage({ copy }) {
   return (
     <main
       className="programs-page programs-game-page"
-      aria-label="Card Match Program"
+      aria-label={copy.cardMatch.programLabel}
     >
-      <CardMatchGame />
+      <CardMatchGame copy={copy.cardMatch} />
     </main>
   );
 }
