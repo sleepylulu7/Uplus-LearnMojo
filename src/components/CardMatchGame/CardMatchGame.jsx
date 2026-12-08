@@ -1,125 +1,67 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import "./CardMatchGame.css";
+import {
+  PLAYER_NAMES,
+  completeDrawCardState,
+  createDrawCardState,
+  createGame,
+  createPlayedCardState,
+  isCardPlayable,
+} from "./cardMatchRules.js";
+import { formatCopy, formatGameMessage } from "./cardMatchCopy.js";
 
-const CARD_COLORS = ["Red", "Blue", "Green", "Gold"];
-const CARD_SYMBOLS = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"];
-const PLAYER_NAMES = ["You", "Mojo Bot", "Nova Bot", "Pixel Bot"];
-const STARTING_HAND_SIZE = 5;
 const CARD_FLIGHT_DURATION_MS = 1700;
 const COMPUTER_TURN_DELAY_MS = CARD_FLIGHT_DURATION_MS + 150;
 
 const joinClasses = (...classes) => classes.filter(Boolean).join(" ");
 
-const createDeck = () =>
-  CARD_COLORS.flatMap((color) =>
-    CARD_SYMBOLS.flatMap((symbol) => [
-      { id: `${color}-${symbol}-a`, color, symbol },
-      { id: `${color}-${symbol}-b`, color, symbol },
-    ]),
-  );
-
-const shuffle = (cards) => {
-  const nextCards = [...cards];
-
-  for (let index = nextCards.length - 1; index > 0; index -= 1) {
-    const swapIndex = Math.floor(Math.random() * (index + 1));
-    [nextCards[index], nextCards[swapIndex]] = [
-      nextCards[swapIndex],
-      nextCards[index],
-    ];
-  }
-
-  return nextCards;
-};
-
-const isCardPlayable = (card, discardCard) =>
-  card.color === discardCard.color || card.symbol === discardCard.symbol;
-
-const nextPlayerIndex = (currentPlayer) =>
-  currentPlayer === PLAYER_NAMES.length - 1 ? 0 : currentPlayer + 1;
-
-const createPlayedCardState = (
-  currentGame,
-  players,
-  playerIndex,
-  card,
-  extraState = {},
-) => {
-  const playerName = PLAYER_NAMES[playerIndex];
-  const playerWon = players[playerIndex].length === 0;
-
-  return {
-    ...currentGame,
-    ...extraState,
-    players,
-    previousDiscardCard: currentGame.discardCard,
-    discardCard: card,
-    lastPlayedBy: playerIndex,
-    animationKey: currentGame.animationKey + 1,
-    ...(playerWon
-      ? {
-          winner: playerName,
-          message:
-            playerIndex === 0
-              ? "You win the match."
-              : `${playerName} wins the match.`,
-        }
-      : {
-          currentPlayer: nextPlayerIndex(playerIndex),
-          message: `${playerName} played ${card.color} ${card.symbol}.`,
-        }),
-  };
-};
-
-const createGame = () => {
-  const deck = shuffle(createDeck());
-  const players = PLAYER_NAMES.map(() => []);
-
-  for (let round = 0; round < STARTING_HAND_SIZE; round += 1) {
-    players.forEach((hand) => {
-      hand.push(deck.pop());
-    });
-  }
-
-  return {
-    players,
-    drawPile: deck.slice(0, -1),
-    discardCard: deck[deck.length - 1],
-    previousDiscardCard: null,
-    drawAnimationCard: null,
-    drawAnimationKey: 0,
-    currentPlayer: 0,
-    winner: null,
-    lastPlayedBy: null,
-    animationKey: 0,
-    message: "Match the color or number. First player with no cards wins.",
-  };
-};
-
-function CardMatchGame() {
+function CardMatchGame({ copy }) {
   const [game, setGame] = useState(createGame);
-  const [modalMessage, setModalMessage] = useState("");
+  const wrongCardDialog = useRef(null);
+  const firstCardButton = useRef(null);
+  const playAgainButton = useRef(null);
+  const lastFocusedCard = useRef(null);
+  const drawFlightLayer = useRef(null);
+  const opponentHands = useRef([]);
+  const dialogId = useId();
 
   const humanHand = game.players[0];
   const isDrawingCard = Boolean(game.drawAnimationCard);
+  const isGameOver = Boolean(game.winner || game.isDraw);
   const hasPlayableCard = humanHand.some((card) =>
     isCardPlayable(card, game.discardCard),
   );
 
   useEffect(() => {
-    if (game.winner || game.currentPlayer === 0) {
+    if (wrongCardDialog.current?.open) {
+      return;
+    }
+
+    if (isGameOver) {
+      playAgainButton.current?.focus();
+    } else if (game.currentPlayer === 0 && !isDrawingCard) {
+      firstCardButton.current?.focus();
+    }
+  }, [game.currentPlayer, isGameOver, humanHand, isDrawingCard]);
+
+  useEffect(() => {
+    if (isGameOver || game.currentPlayer === 0 || isDrawingCard) {
       return undefined;
     }
 
     const timer = window.setTimeout(() => {
       setGame((currentGame) => {
-        if (currentGame.winner || currentGame.currentPlayer === 0) {
+        if (
+          currentGame.winner ||
+          currentGame.isDraw ||
+          currentGame.currentPlayer === 0 ||
+          currentGame.drawAnimationCard
+        ) {
           return currentGame;
         }
 
         const playerIndex = currentGame.currentPlayer;
         const players = currentGame.players.map((hand) => [...hand]);
-        const drawPile = [...currentGame.drawPile];
         const playableCard = players[playerIndex].find((card) =>
           isCardPlayable(card, currentGame.discardCard),
         );
@@ -129,31 +71,15 @@ function CardMatchGame() {
             (card) => card.id !== playableCard.id,
           );
 
-          return createPlayedCardState(
-            currentGame,
-            players,
-            playerIndex,
-            playableCard,
-            { drawPile },
-          );
+          return createPlayedCardState(currentGame, players, playerIndex, playableCard);
         }
 
-        if (drawPile.length > 0) {
-          players[playerIndex].push(drawPile.pop());
-        }
-
-        return {
-          ...currentGame,
-          players,
-          drawPile,
-          currentPlayer: nextPlayerIndex(playerIndex),
-          message: `${PLAYER_NAMES[playerIndex]} drew a card.`,
-        };
+        return createDrawCardState(currentGame, playerIndex);
       });
     }, COMPUTER_TURN_DELAY_MS);
 
     return () => window.clearTimeout(timer);
-  }, [game.currentPlayer, game.winner]);
+  }, [game.currentPlayer, isGameOver, isDrawingCard]);
 
   useEffect(() => {
     if (!game.previousDiscardCard) {
@@ -176,38 +102,85 @@ function CardMatchGame() {
     }
 
     const timer = window.setTimeout(() => {
-      setGame((currentGame) => {
-        if (!currentGame.drawAnimationCard) {
-          return currentGame;
-        }
-
-        const players = currentGame.players.map((hand) => [...hand]);
-        players[0].push(currentGame.drawAnimationCard);
-
-        return {
-          ...currentGame,
-          players,
-          drawAnimationCard: null,
-          currentPlayer: nextPlayerIndex(0),
-        };
-      });
+      setGame(completeDrawCardState);
     }, CARD_FLIGHT_DURATION_MS);
 
     return () => window.clearTimeout(timer);
   }, [game.drawAnimationCard]);
 
+  useLayoutEffect(() => {
+    if (!game.drawAnimationCard || game.drawAnimationPlayer === 0) {
+      return;
+    }
+
+    const layer = drawFlightLayer.current;
+    const origin = layer.getBoundingClientRect();
+    const target =
+      opponentHands.current[game.drawAnimationPlayer].getBoundingClientRect();
+
+    layer.style.setProperty(
+      "--draw-offset-x",
+      `${target.left + target.width / 2 - origin.left - origin.width / 2}px`,
+    );
+    layer.style.setProperty(
+      "--draw-offset-y",
+      `${target.top + target.height / 2 - origin.top - origin.height / 2}px`,
+    );
+  }, [game.drawAnimationCard, game.drawAnimationPlayer]);
+
   const restartGame = () => {
-    setModalMessage("");
     setGame(createGame());
   };
 
-  const playHumanCard = (cardToPlay) => {
-    if (game.currentPlayer !== 0 || game.winner || isDrawingCard) {
+  const navigateGame = (event) => {
+    if (
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.shiftKey ||
+      !["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)
+    ) {
+      return;
+    }
+
+    const cards = Array.from(
+      event.currentTarget.querySelectorAll(".humanHand button:not(:disabled)"),
+    );
+    const actions = Array.from(
+      event.currentTarget.querySelectorAll(".cardActions button:not(:disabled)"),
+    );
+    const isCard = cards.includes(event.target);
+    const row = isCard ? cards : actions;
+    const index = row.indexOf(event.target);
+
+    if (index === -1) {
+      return;
+    }
+
+    event.preventDefault();
+
+    if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+      const direction = event.key === "ArrowRight" ? 1 : -1;
+      row[(index + direction + row.length) % row.length].focus();
+    } else if (event.key === "ArrowDown" && isCard) {
+      actions[0]?.focus();
+    } else if (event.key === "ArrowUp" && !isCard) {
+      const card = cards.includes(lastFocusedCard.current)
+        ? lastFocusedCard.current
+        : cards[0];
+      card?.focus();
+    }
+  };
+
+  const playHumanCard = (cardToPlay, cardButton) => {
+    if (game.currentPlayer !== 0 || isGameOver || isDrawingCard) {
       return;
     }
 
     if (!isCardPlayable(cardToPlay, game.discardCard)) {
-      setModalMessage("Choose a card with the same color or number.");
+      // Remember the card even in browsers that do not focus buttons on click.
+      cardButton.focus({ preventScroll: true });
+      wrongCardDialog.current.showModal();
       return;
     }
 
@@ -220,36 +193,21 @@ function CardMatchGame() {
   };
 
   const drawHumanCard = () => {
-    if (game.currentPlayer !== 0 || game.winner || isDrawingCard) {
+    if (game.currentPlayer !== 0 || isGameOver || isDrawingCard) {
       return;
     }
 
-    setGame((currentGame) => {
-      if (currentGame.drawPile.length === 0) {
-        return {
-          ...currentGame,
-          currentPlayer: nextPlayerIndex(0),
-          message: "The draw pile is empty. Your turn is skipped.",
-        };
-      }
-
-      const drawPile = [...currentGame.drawPile];
-      const drawnCard = drawPile.pop();
-
-      return {
-        ...currentGame,
-        drawPile,
-        drawAnimationCard: drawnCard,
-        drawAnimationKey: currentGame.drawAnimationKey + 1,
-        message: `You drew ${drawnCard.color} ${drawnCard.symbol}.`,
-      };
-    });
+    setGame((currentGame) => createDrawCardState(currentGame, 0));
   };
 
   const renderOpponentSeat = (playerIndex, seatPosition) => {
     const name = PLAYER_NAMES[playerIndex];
     const isActive = game.currentPlayer === playerIndex;
     const cardCount = game.players[playerIndex].length;
+    const cardCountText = formatCopy(
+      copy.cardCount[cardCount === 1 ? "one" : "other"],
+      { count: cardCount },
+    );
     const visibleCardBacks = Math.min(cardCount, 8);
     const hiddenCardBacks = cardCount - visibleCardBacks;
 
@@ -263,7 +221,10 @@ function CardMatchGame() {
       >
         <span>{name}</span>
         <div
-          aria-label={`${name} has ${cardCount} cards`}
+          ref={(element) => {
+            opponentHands.current[playerIndex] = element;
+          }}
+          aria-label={formatCopy(copy.handLabel, { player: name, cards: cardCountText })}
           className={joinClasses(
             "opponentCardBacks",
             cardCount > 7 && "opponentCardBacksStacked",
@@ -280,20 +241,20 @@ function CardMatchGame() {
             <em className={"opponentCardOverflow"}>+{hiddenCardBacks}</em>
           )}
         </div>
-        <strong>{cardCount} cards</strong>
+        <strong>{cardCountText}</strong>
       </div>
     );
   };
 
   return (
-    <section className={"cardMatchGame"} aria-label="Card Match game">
+    <section className={"cardMatchGame"} aria-label={copy.gameLabel}>
       <div className={"cardTable"}>
         {renderOpponentSeat(1, "Left")}
         {renderOpponentSeat(2, "Top")}
         {renderOpponentSeat(3, "Right")}
 
         <div
-          aria-label={`Draw deck has ${game.drawPile.length} cards`}
+          aria-label={formatCopy(copy.deckLabel, { count: game.drawPile.length })}
           className={"drawDeck"}
         >
           <i aria-hidden="true" className="drawDeckCardBack" />
@@ -312,7 +273,7 @@ function CardMatchGame() {
                   "previousDiscardCard",
                 )}
               >
-                <span>{game.previousDiscardCard.color}</span>
+                <span>{copy.colors[game.previousDiscardCard.color]}</span>
                 <strong>{game.previousDiscardCard.symbol}</strong>
               </div>
             )}
@@ -327,41 +288,56 @@ function CardMatchGame() {
               )}
               key={`${game.discardCard.id}-${game.animationKey}`}
             >
-              <span>{game.discardCard.color}</span>
+              <span>{copy.colors[game.discardCard.color]}</span>
               <strong>{game.discardCard.symbol}</strong>
             </div>
           </div>
         </div>
 
         <div
+          onKeyDown={navigateGame}
           className={joinClasses(
             "humanSeat",
             game.currentPlayer === 0 && "activeSeat",
           )}
         >
-          {game.winner ? (
+          {isGameOver ? (
             <div className={"winnerPanel"}>
-              <h2>{game.winner} won Card Match!</h2>
-              <button onClick={restartGame}>Play Again</button>
+              <h2>
+                {game.isDraw
+                  ? copy.drawTitle
+                  : game.winner === PLAYER_NAMES[0]
+                    ? copy.youWonTitle
+                    : formatCopy(copy.winnerTitle, { player: game.winner })}
+              </h2>
+              <button ref={playAgainButton} onClick={restartGame}>
+                {copy.playAgain}
+              </button>
             </div>
           ) : (
             <>
-              <div className={"humanHand"}>
-                {humanHand.map((card) => {
+              <div
+                className={"humanHand"}
+                onFocus={(event) => {
+                  lastFocusedCard.current = event.target;
+                }}
+              >
+                {humanHand.map((card, cardIndex) => {
                   const playable = isCardPlayable(card, game.discardCard);
 
                   return (
                     <div className={"humanCardSlot"} key={card.id}>
                       <button
+                        ref={cardIndex === 0 ? firstCardButton : null}
                         className={joinClasses(
                           "rushCard",
                           `rushCard${card.color}`,
                           playable && "playableCard",
                         )}
                         disabled={game.currentPlayer !== 0 || isDrawingCard}
-                        onClick={() => playHumanCard(card)}
+                        onClick={(event) => playHumanCard(card, event.currentTarget)}
                       >
-                        <span>{card.color}</span>
+                        <span>{copy.colors[card.color]}</span>
                         <strong>{card.symbol}</strong>
                       </button>
                     </div>
@@ -374,46 +350,63 @@ function CardMatchGame() {
                   disabled={game.currentPlayer !== 0 || isDrawingCard}
                   onClick={drawHumanCard}
                 >
-                  Draw Card
+                  {copy.drawCard}
                 </button>
-                <button onClick={restartGame}>Restart</button>
+                <button onClick={restartGame}>{copy.restart}</button>
               </div>
 
+              <p className={"hintText"}>{copy.keyboardHint}</p>
+
               {game.currentPlayer === 0 && !hasPlayableCard && (
-                <p className={"hintText"}>No matching card. Draw to pass.</p>
+                <p className={"hintText"}>{copy.noMatch}</p>
               )}
             </>
           )}
         </div>
 
-        <p className={"gameMessage"}>{game.message}</p>
+        <p className={"gameMessage"}>{formatGameMessage(game.message, copy)}</p>
 
         {game.drawAnimationCard && (
-          <div className={"drawFlightLayer"}>
+          <div
+            ref={drawFlightLayer}
+            className={"drawFlightLayer"}
+            aria-hidden="true"
+          >
             <div
               className={joinClasses(
                 "rushCard",
-                `rushCard${game.drawAnimationCard.color}`,
+                game.drawAnimationPlayer === 0 &&
+                  `rushCard${game.drawAnimationCard.color}`,
                 "drawFlightCard",
+                game.drawAnimationPlayer !== 0 && "opponentDrawFlightCard",
               )}
               key={`${game.drawAnimationCard.id}-${game.drawAnimationKey}`}
             >
-              <span>{game.drawAnimationCard.color}</span>
-              <strong>{game.drawAnimationCard.symbol}</strong>
+              {game.drawAnimationPlayer === 0 && (
+                <>
+                  <span>{copy.colors[game.drawAnimationCard.color]}</span>
+                  <strong>{game.drawAnimationCard.symbol}</strong>
+                </>
+              )}
             </div>
           </div>
         )}
       </div>
 
-      {modalMessage && (
-        <div aria-modal="true" className={"modalBackdrop"} role="dialog">
-          <div className={"modal"}>
-            <h2>Wrong card</h2>
-            <p>{modalMessage}</p>
-            <button onClick={() => setModalMessage("")}>OK</button>
-          </div>
-        </div>
-      )}
+      <dialog
+        ref={wrongCardDialog}
+        className="modal"
+        aria-labelledby={`${dialogId}-title`}
+        aria-describedby={`${dialogId}-description`}
+      >
+        <h2 id={`${dialogId}-title`}>{copy.wrongCardTitle}</h2>
+        <p id={`${dialogId}-description`}>
+          {copy.wrongCardDescription}
+        </p>
+        <form method="dialog">
+          <button type="submit">{copy.ok}</button>
+        </form>
+      </dialog>
     </section>
   );
 }
