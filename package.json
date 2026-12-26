@@ -8,6 +8,7 @@
     "dev": "vite",
     "build": "vite build",
     "lint": "eslint .",
+    "test:card-match": "node --test src/components/CardMatchGame/cardMatchRules.test.js",
     "preview": "vite preview"
   },
   "dependencies": {
